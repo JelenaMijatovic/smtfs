@@ -80,6 +80,7 @@ struct smtfs_config {
     long int used;     //used inode count
     long int errcount; //error count since mounting
     char *errpath;     //directory for error logging
+    double timeout;    //validity timeout (in seconds) for inode attributes
 };
 
 extern struct smtfs_config config; //in smtfs_fuse.h

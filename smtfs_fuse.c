@@ -50,6 +50,7 @@ void smtfs_load() {
 
 static void smt_init(void *userdata, struct fuse_conn_info *conn) {
 
+    //global struct initialization
     dirh = kh_init(dirhash);
     fcache = kh_init(openfilehash);
     opendirh = kh_init(opendirhash);
@@ -68,8 +69,10 @@ static void smt_init(void *userdata, struct fuse_conn_info *conn) {
     config.backup = fuseconf->backup;
     config.dev = fuseconf->dev;
     config.blksize = fuseconf->blksize;
+
     config.errcount = 0;
     config.errpath = get_file_path(config.storage, "/ERR");
+    config.timeout = conn->capable_ext | FUSE_CAP_AUTO_INVAL_DATA ? 3600 : 10;
 
     //test if storage is set up
     DIR *test_fd = NULL;
@@ -87,6 +90,7 @@ static void smt_init(void *userdata, struct fuse_conn_info *conn) {
     }
     closedir(test_fd);
 
+    //add passed imports
     if (fuseconf->import) {
         char *importdir = fuseconf->import;
         if (strchr(fuseconf->import, '&')) {
@@ -109,9 +113,11 @@ static void smt_init(void *userdata, struct fuse_conn_info *conn) {
         }
     }
 
+    //load root dir into memory
     add_opendir(ROOT);
     refreshdir(ROOT);
 
+    //start cyclical memory cleanup thread
     pthread_create(&refresh_thread, NULL, refresh_cache, NULL);
 }
 
@@ -320,8 +326,8 @@ static void smt_lookup(fuse_req_t req, fuse_ino_t parent, const char *name) {
         e.attr.st_atim = f->atime;
         e.attr.st_ctim = f->ctime;
         e.attr.st_mtim = f->mtime;
-        e.attr_timeout = 1.0;
-        e.entry_timeout = 10.0;
+        e.attr_timeout = config.timeout;
+        e.entry_timeout = config.timeout;
 
         if ((f->mode & S_IFMT) == S_IFDIR) {
             refreshdir(f->ino); //!called both on cd and ls
@@ -370,7 +376,7 @@ static void smt_getattr(fuse_req_t req, fuse_ino_t ino, struct fuse_file_info *f
         stbuf.st_atim = f->atime;
         stbuf.st_ctim = f->ctime;
         stbuf.st_mtim = f->mtime;
-        fuse_reply_attr(req, &stbuf, 1.0);
+        fuse_reply_attr(req, &stbuf, config.timeout);
     } else {
         fuse_reply_err(req, ENOENT);
     }
@@ -426,7 +432,7 @@ static void smt_setattr(fuse_req_t req, fuse_ino_t ino, struct stat *attr, int t
         }
         stbuf.st_ctim = f->ctime;
 
-        fuse_reply_attr(req, &stbuf, 1.0);
+        fuse_reply_attr(req, &stbuf, config.timeout);
     } else {
         fuse_reply_err(req, ENOENT);
     }
@@ -461,7 +467,7 @@ static void smt_statx(fuse_req_t req, fuse_ino_t ino, int flags, int mask, struc
         stxbuf.stx_dev_major = major(config.dev);
         stxbuf.stx_dev_minor = minor(config.dev);
 
-        fuse_reply_statx(req, flags, &stxbuf, 1.0);
+        fuse_reply_statx(req, flags, &stxbuf, config.timeout);
     } else {
         fuse_reply_err(req, ENOENT);
     }
